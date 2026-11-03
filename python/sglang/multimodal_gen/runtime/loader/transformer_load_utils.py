@@ -211,6 +211,14 @@ class TransformerQuantLoadSpec:
             )
         )
 
+    @property
+    def supports_staged_device_weight_postprocess(self) -> bool:
+        """Whether online quantization can process one CPU-resident layer at a time."""
+        return _get_quant_config_name(self.quant_config) in (
+            "fp8",
+            "mxfp8",
+        ) and not getattr(self.quant_config, "is_checkpoint_fp8_serialized", False)
+
 
 @dataclass(frozen=True)
 class TransformerCheckpointFiles:

@@ -93,6 +93,7 @@ from sglang.multimodal_gen.runtime.loader.component_loaders.transformer_loader i
     TransformerLoader,
     _default_quantized_attention_backend,
     _resolve_checkpoint_load_device,
+    _use_staged_device_weight_postprocess,
     _warn_if_expected_param_dtype_missing,
 )
 from sglang.multimodal_gen.runtime.loader.minimax_h3_weights import (
@@ -135,6 +136,7 @@ from sglang.multimodal_gen.runtime.weights.source import (
 from sglang.multimodal_gen.tools.build_modelopt_nvfp4_transformer import (
     _updated_quant_config,
 )
+from sglang.srt.environ import envs as srt_envs
 from sglang.srt.hardware_backend.npu.quantization.linear_method_npu import (
     NPUMXFP8LinearMethod,
 )
@@ -1373,6 +1375,18 @@ class TestTransformerQuantHelpers(unittest.TestCase):
 
         self.assertTrue(plan.load_full_state_dict_on_device)
 
+    def test_weight_load_plan_stages_device_postprocess_from_cpu(self):
+        plan = WeightLoadPlan.for_component(
+            checkpoint_load_device=torch.device("cpu"),
+            needs_device_weight_postprocess=True,
+            component_starts_on_cpu=True,
+            device_weight_postprocess_device=torch.device("cuda:0"),
+        )
+
+        self.assertEqual(plan.checkpoint_load_device, torch.device("cpu"))
+        self.assertEqual(plan.weight_postprocess_device, torch.device("cuda:0"))
+        self.assertTrue(plan.defer_cpu_placement)
+
     def test_unquantized_cpu_offload_loads_checkpoint_on_cpu(self):
         device = _resolve_checkpoint_load_device(
             torch.device("cuda:0"),
@@ -1465,6 +1479,38 @@ class TestTransformerQuantHelpers(unittest.TestCase):
                 _make_quant_config("mxfp4_npu", is_checkpoint_mxfp4_npu_serialized=True)
             )
         )
+
+    def test_only_online_fp8_formats_support_staged_device_postprocess(self):
+        online_fp8 = TransformerQuantLoadSpec([], Fp8Config(), None, None)
+        serialized_fp8 = TransformerQuantLoadSpec(
+            [],
+            Fp8Config(is_checkpoint_fp8_serialized=True),
+            None,
+            None,
+        )
+        online_mxfp8 = TransformerQuantLoadSpec(
+            [], _make_quant_config("mxfp8"), None, None
+        )
+        serialized_mxfp8 = TransformerQuantLoadSpec(
+            [],
+            _make_quant_config("mxfp8", is_checkpoint_fp8_serialized=True),
+            None,
+            None,
+        )
+
+        self.assertTrue(online_fp8.supports_staged_device_weight_postprocess)
+        self.assertTrue(online_mxfp8.supports_staged_device_weight_postprocess)
+        self.assertFalse(serialized_fp8.supports_staged_device_weight_postprocess)
+        self.assertFalse(serialized_mxfp8.supports_staged_device_weight_postprocess)
+
+    def test_staged_fp8_weight_postprocess_is_opt_in(self):
+        online_fp8 = TransformerQuantLoadSpec([], Fp8Config(), None, None)
+
+        with srt_envs.SGLANG_ENABLE_STAGED_FP8_WEIGHT_POSTPROCESS.override(False):
+            self.assertFalse(_use_staged_device_weight_postprocess(online_fp8))
+
+        with srt_envs.SGLANG_ENABLE_STAGED_FP8_WEIGHT_POSTPROCESS.override(True):
+            self.assertTrue(_use_staged_device_weight_postprocess(online_fp8))
 
     def test_comfy_fp8_needs_device_weight_postprocess(self):
         self.assertTrue(

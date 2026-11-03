@@ -26,12 +26,17 @@ class WeightLoadPlan:
         checkpoint_load_device: torch.device,
         needs_device_weight_postprocess: bool,
         component_starts_on_cpu: bool,
+        device_weight_postprocess_device: torch.device | None = None,
         load_full_state_dict_on_device: bool = False,
         mps_layerwise_cpu_staging: bool = False,
     ) -> "WeightLoadPlan":
-        # if on-device weight postprocessing is required, load directly to device to speedup loading
+        # Most quantizers load directly to the processing device. Memory-oriented
+        # paths can instead load on CPU and stage one layer at a time on this
+        # explicit device.
         weight_postprocess_device = (
-            checkpoint_load_device if needs_device_weight_postprocess else None
+            (device_weight_postprocess_device or checkpoint_load_device)
+            if needs_device_weight_postprocess
+            else None
         )
         return cls(
             checkpoint_load_device=checkpoint_load_device,

@@ -1194,6 +1194,9 @@ class Envs:
     SGLANG_FORCE_MXFP8_BLOCK_CONVERT_DENSE = EnvBool(False)
     SGLANG_FP8_IGNORED_LAYERS = EnvStr("")
     SGLANG_FP4_IGNORED_LAYERS = EnvStr("")
+    # Quantize CPU-resident online FP8/MXFP8 weights one layer at a time on the
+    # runtime device instead of moving the full model there for postprocessing.
+    SGLANG_ENABLE_STAGED_FP8_WEIGHT_POSTPROCESS = EnvBool(False)
     # On by default; set SGLANG_ENABLE_FP8_GEMM_CONFIG_TUNE=0 as a kill switch.
     # Consults the tuned per-(N, K, M) Triton tile config table in
     # apply_fp8_linear. When a tuned config exists for this GPU / weight shape /

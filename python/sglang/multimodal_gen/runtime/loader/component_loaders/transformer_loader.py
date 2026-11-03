@@ -44,6 +44,7 @@ from sglang.multimodal_gen.runtime.utils.hf_diffusers_utils import (
     get_diffusers_component_config,
 )
 from sglang.multimodal_gen.runtime.utils.logging_utils import get_log_level, init_logger
+from sglang.srt.environ import envs as srt_envs
 from sglang.srt.utils import is_npu
 
 _is_npu = is_npu()
@@ -82,6 +83,15 @@ def _default_quantized_attention_backend(
     ):
         return None
     return AttentionBackendEnum.FA
+
+
+def _use_staged_device_weight_postprocess(
+    quant_spec: TransformerQuantLoadSpec,
+) -> bool:
+    return (
+        srt_envs.SGLANG_ENABLE_STAGED_FP8_WEIGHT_POSTPROCESS.get()
+        and quant_spec.supports_staged_device_weight_postprocess
+    )
 
 
 def _warn_if_expected_param_dtype_missing(
@@ -490,6 +500,9 @@ class TransformerLoader(OnlineQuantizationComponentLoader):
             )
 
         local_torch_device = get_local_torch_device()
+        use_staged_weight_postprocess = _use_staged_device_weight_postprocess(
+            quant_spec
+        )
         checkpoint_load_device = (
             torch.device("cpu")
             if cpu_offload_flag
@@ -501,6 +514,7 @@ class TransformerLoader(OnlineQuantizationComponentLoader):
                     quant_spec.gguf_file is not None
                     or quant_spec.is_convrot_int8
                     or quant_spec.is_serialized_kitchen_w4a8
+                    or use_staged_weight_postprocess
                 ),
             )
         )
@@ -515,6 +529,12 @@ class TransformerLoader(OnlineQuantizationComponentLoader):
             checkpoint_load_device=checkpoint_load_device,
             needs_device_weight_postprocess=quant_spec.needs_device_weight_postprocess,
             component_starts_on_cpu=component_starts_on_cpu,
+            device_weight_postprocess_device=(
+                local_torch_device
+                if use_staged_weight_postprocess
+                and checkpoint_load_device.type == "cpu"
+                else None
+            ),
             load_full_state_dict_on_device=direct_gpu_weight_loading,
             mps_layerwise_cpu_staging=bool(
                 cpu_offload_flag and current_platform.is_mps()

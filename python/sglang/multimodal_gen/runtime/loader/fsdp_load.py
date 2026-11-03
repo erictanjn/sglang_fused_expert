@@ -491,11 +491,20 @@ def maybe_load_fsdp_model(
         )
 
     # 3. postprocessing
-    if weight_postprocess_device is not None:
+    stage_weight_postprocess = bool(
+        weight_postprocess_device is not None
+        and weight_postprocess_device != weight_load_plan.checkpoint_load_device
+    )
+    if weight_postprocess_device is not None and not stage_weight_postprocess:
         # move to device to perform postprocessing
         _move_to_device_preserving_meta(model, weight_postprocess_device)
 
-    process_model_weights_after_loading(model)
+    process_model_weights_after_loading(
+        model,
+        process_device=(
+            weight_postprocess_device if stage_weight_postprocess else None
+        ),
+    )
     model.post_load_weights()
 
     finalize_loaded_model(model)
